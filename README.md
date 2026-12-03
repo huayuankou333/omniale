@@ -1,23 +1,3 @@
-## 黄宇凯负责的十三道题 · 准入代码包
-
-版本 2026-12-03。题面、评分代码、媒体来源及评测依赖见各题目录。媒体和答案按各题方式另行发放。
-
-| 编号 | 题目 | 领域 |
-|---|---|---|
-| 01 | [画面指定人物的重叠原声抢救](cases/D3/target-dialogue-rescue/admission_20261203/README.md) | D3 |
-| 02 | [器具声事件触发器](cases/D3/object-event-trigger/admission_20261203/README.md) | D3 |
-| 03 | [从 360 条录音中选对对白表演](cases/D3/adr-take360/admission_20261203/README.md) | D3 |
-| 04 | [30 秒演唱声线重建与音画匹配](cases/D6/voice-reconstruction/admission_20261203/README.md) | D6 |
-| 05 | [复杂电影场景的跨镜头对白重建](cases/D3/adr-scene/admission_20261203/README.md) | D3 |
-| 06 | [动作喜剧配乐重剪](cases/D3/music-locked-picture/admission_20261203/README.md) | D3 |
-| 07 | [Charge 动作场景拟音](cases/D3/charge-foley/admission_20261203/README.md) | D3 |
-| 08 | [乐谱与钢琴演奏联合研习](cases/D6/musp/admission_20261203/README.md) | D6 |
-| 09 | [编织教程图文 PDF](cases/D6/weaving/admission_20261203/README.md) | D6 |
-| 10 | [Resolve 长会议中文简报](cases/D3/resolve/admission_20261203/README.md) | D3 |
-| 11 | [专家音乐研习](cases/D6/expert-music/admission_20261203/README.md) | D6 |
-| 12 | [Spring 自然场景拟音](cases/D3/spring-foley/admission_20261203/README.md) | D3 |
-| 13 | [Sophie’s Universe 钩织续作](cases/D6/sophies-universe/admission_20261203/README.md) | D6 |
-
 ## 案例总览与专家音乐变体（2026-11-23）
 
 - [统一案例入口](https://huayuankou333.github.io/omniale/)：20个既有与新增展示，按保留任务、其他展示和历史版本组织。
