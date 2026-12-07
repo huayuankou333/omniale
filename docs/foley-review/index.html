@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拟音事件复核 · OmniALE</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a href="../">← OmniALE 案例总览</a>
+      <h1>拟音事件复核</h1>
+      <p>按画面时间逐项试听，选择保留或排除。起止时间沿用模型标注。</p>
+      <p id="batch" class="notice" role="status">正在读取事件表…</p>
+    </header>
+    <nav aria-label="选择题目" id="case-links"></nav>
+    <div class="review-layout" id="review" hidden>
+      <aside class="preview" aria-label="原片参考">
+        <h2>原片参考</h2>
+        <video id="preview" controls playsinline preload="none" aria-label="带原声的原片片段"></video>
+        <p id="preview-caption">点击表中任意事件的「播放」。</p>
+      </aside>
+      <section class="listing" aria-label="按时间排序的事件表">
+        <div class="toolbar">
+          <h2 id="case-title"></h2>
+          <div class="actions">
+            <label><input type="checkbox" id="pending"> 只看待复核</label>
+            <button type="button" id="export">导出两题 JSON</button>
+          </div>
+          <p id="progress" role="status"></p>
+          <p id="save-note">选择自动保存在当前浏览器。导出一个 JSON 文件可交回复核结果。</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">片段时间</th><th scope="col">事件</th><th scope="col">复核</th></tr></thead>
+            <tbody id="events"></tbody>
+          </table>
+          <p id="empty" hidden>当前筛选下没有事件。</p>
+        </div>
+      </section>
+    </div>
+    <footer>
+      <a href="../charge-foley/files/FILM-LICENSE.md">Charge 来源与署名</a>
+      <a href="../spring-foley/files/task/CREDITS.md">Spring 来源与署名</a>
+    </footer>
+  </main>
+</body>
+</html>
