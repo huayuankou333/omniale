@@ -31,6 +31,7 @@ function statusOf(c, i) {
     const decision = foleyDecision(c,i);
     return decision === 'yes' ? 'confirmed' : decision === 'no' ? 'excluded' : 'pending';
   }
+  if (c.id==='06' && i.group==='剧情与配乐转折' && done.has(record?.status) && record.fields && !record.fields.emotion_before) return 'pending';
   return legacySpeakerSelection(c, i, record) ? 'pending' : record?.status || 'pending';
 }
 const resolved = c => reviewItems(c).filter(i => done.has(statusOf(c,i))).length;
@@ -278,8 +279,9 @@ function displayValue(f, raw) {
   }
   return raw;
 }
+const quickField = f => f.type === 'select' || f.type === 'ranges' || f.schema || f.tags;
 function currentMarkup(i, raw) {
-  const visible = i.fields.filter(f=>f.type!=='select' && f.type!=='ranges').map(f => [f.label,displayValue(f,raw[f.key] ?? formValue(f))]).filter(([, value]) => value);
+  const visible = i.fields.filter(f=>!quickField(f)).map(f => [f.label,displayValue(f,raw[f.key] ?? formValue(f))]).filter(([, value]) => value);
   return visible.length ? `<dl class="current-fields">${visible.map(([label, value]) => `<div><dt>${html(label)}</dt><dd>${html(value)}</dd></div>`).join('')}</dl>` : '';
 }
 
@@ -292,6 +294,7 @@ function renderCaseReview(c, itemId) {
       <p>${html(c.guide)}</p>
       <div class="case-links">${c.links.map(linkMarkup).join('')}</div>
     </section>
+    ${c.items.some(i => i.media.some(m => !m.url && m.filename)) && (c.id==='04' || c.id==='13') ? `<section class="panel media-folder"><strong>一次载入本题授权素材</strong><p class="subtle">选择解包后的素材目录，自动匹配本页所有参考文件。文件仅在本浏览器播放。</p><label class="btn">选择素材目录<input id="media-folder" type="file" webkitdirectory multiple hidden></label><label class="btn">选择多个素材文件<input id="media-files" type="file" multiple accept="audio/*,video/*,image/*" hidden></label></section>` : ''}
     ${rows.length ? `<div class="review-filters panel" aria-label="条目筛选">
       <label><input id="priority-only" type="checkbox" ${remembered.priority && !itemId ? 'checked' : ''}> 只看优先</label>
       <label><input id="todo-only" type="checkbox" ${remembered.todo && !itemId ? 'checked' : ''}> 只看待核</label>
@@ -308,6 +311,9 @@ function renderCaseReview(c, itemId) {
     persist();
   });
   if (!rows.length) return;
+  for (const input of main.querySelectorAll('#media-folder,#media-files')) {
+    input.addEventListener('change', () => loadCaseMedia(c, input.files));
+  }
   const priorityFilter = document.getElementById('priority-only');
   const todoFilter = document.getElementById('todo-only');
   const jump = document.getElementById('item-jump');
@@ -412,7 +418,7 @@ function bindFoleyCard(c, i, card, refreshCards) {
 function reviewCard(c, i) {
   const record = records[keyOf(c,i)];
   const current = {...defaultForm(i), ...record?.raw};
-  const simple = i.fields.filter(f => f.type === 'select' || f.type === 'ranges');
+  const simple = i.fields.filter(quickField);
   return `<article class="panel review-card" id="review-${i.id}">
     <header><p class="review-meta"><strong>${html(i.id)}</strong> · ${html(i.group)}${i.tier===1?' <span>优先</span>':''} <span data-item-status>${statusNames[statusOf(c,i)]}</span></p>
     <h2>${html(i.title)}</h2>${i.summary?`<p class="subtle">${html(i.summary)}</p>`:''}</header>
@@ -442,7 +448,7 @@ function bindReviewCard(c, i, card, refreshCards) {
   const edit = card.querySelector('[data-edit]');
   const current = card.querySelector('[data-current]');
   const quick = card.querySelector('[data-quick]');
-  const advanced = i.fields.filter(f=>f.type!=='select' && f.type!=='ranges');
+  const advanced = i.fields.filter(f=>!quickField(f));
   const error = card.querySelector('[data-form-error]');
   let form = null;
   function showError(message) {
@@ -478,11 +484,20 @@ function bindReviewCard(c, i, card, refreshCards) {
     persist();
     updateCard(raw,false);
   }
+  card.addEventListener('input', event => { const widget = event.target.closest('[data-structured-field]'); if (widget) syncStructured(widget); }, true);
   quick?.addEventListener('input', saveDraft);
   edit.addEventListener('toggle', () => { if (edit.open) openEditor(); });
   card.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
+    if (button.hasAttribute('data-remove-option') || button.hasAttribute('data-add-option')) {
+      const widget = button.closest('[data-structured-field]');
+      const field = i.fields.find(f => f.key === widget.dataset.structuredField);
+      const groups = widget.querySelector('[data-option-groups]');
+      if (button.hasAttribute('data-add-option')) groups.insertAdjacentHTML('beforeend', optionGroupMarkup(field, {}));
+      else button.closest('[data-option-group]').remove();
+      syncStructured(widget); saveDraft(); return;
+    }
     if (button.hasAttribute('data-remove-range')) {
       button.closest('.range-line').remove();
       saveDraft();
@@ -534,10 +549,31 @@ function rangeMarkup(value, frame, limit) {
   const extra = `min="0" ${limit == null ? '' : `max="${limit}"`} step="${frame ? 1 : 'any'}"`;
   return `<div class="range-line"><label>起<input type="number" ${extra} value="${html(value[0])}" data-start></label><label>止<input type="number" ${extra} value="${html(value[1])}" data-end></label><button type="button" class="btn range-add" data-remove-range aria-label="删除此区间">移除</button></div>`;
 }
+const groupLabels = {who:'涉及角色',from:'转折前剧情',to:'转折后剧情',relation:'因果关系',moods:'音乐情绪',energy:'音乐力度',functions:'音乐用途'};
+function optionGroupMarkup(f, group) {
+  return `<div class="option-group" data-option-group>${Object.entries(f.schema).map(([key, options]) => {
+    const selected = Array.isArray(group[key]) ? group[key] : [group[key]];
+    return `<div class="option-line" data-option-key="${key}"><strong>${groupLabels[key] || key}</strong>${f.multiple ? Object.entries(options).map(([code,name])=>`<label class="tag-toggle"><input type="checkbox" value="${html(code)}" ${selected.includes(code)?'checked':''}> ${html(name)}</label>`).join('') : `<select aria-label="${groupLabels[key] || key}">${Object.entries(options).map(([code,name])=>`<option value="${html(code)}" ${selected.includes(code)?'selected':''}>${html(name)}</option>`).join('')}</select>`}</div>`;
+  }).join('')}<button type="button" class="btn range-add" data-remove-option>移除此方案</button></div>`;
+}
+function syncStructured(widget) {
+  const output=widget.querySelector('[data-field]');
+  if (widget.dataset.tags === 'true') output.value=Array.from(widget.querySelectorAll('input:checked'),x=>x.value).join('\n');
+  else output.value=JSON.stringify(Array.from(widget.querySelectorAll('[data-option-group]'), group => Object.fromEntries(Array.from(group.querySelectorAll('[data-option-key]'), line => [line.dataset.optionKey, line.querySelector('select')?.value ?? Array.from(line.querySelectorAll('input:checked'),x=>x.value)]))),null,2);
+}
 function fieldMarkup(f, value, itemId) {
   const id = `field-${itemId}-${f.key}`;
   if (f.type === 'ranges') {
     return `<fieldset class="field" data-range-field="${f.key}"><legend>${html(f.label)}</legend><div data-ranges>${value.map(pair=>rangeMarkup(pair,f.frames,f.limit)).join('')}</div><button type="button" class="btn range-add" data-add-range="${f.key}">＋ 添加区间</button></fieldset>`;
+  }
+  if(f.schema) {
+    let groups; try { groups=JSON.parse(value); } catch {}
+    if (!Array.isArray(groups) || groups.some(group => !group || typeof group !== 'object')) groups=f.value;
+    return `<fieldset class="field wide structured-field" data-structured-field="${f.key}"><legend>${html(f.label)}</legend><div data-option-groups>${groups.map(group=>optionGroupMarkup(f,group)).join('')}</div><textarea hidden data-field="${f.key}">${html(value)}</textarea><button type="button" class="btn range-add" data-add-option>＋ 添加可接受方案</button></fieldset>`;
+  }
+  if(f.tags) {
+    const selected=value.split(/\s+/);
+    return `<fieldset class="field wide structured-field" data-structured-field="${f.key}" data-tags="true"><legend>${html(f.label)}</legend><div class="option-line">${Object.entries({...f.tags,...Object.fromEntries(selected.filter(v=>v&&!Object.hasOwn(f.tags,v)).map(v=>[v,v]))}).map(([code,name])=>`<label class="tag-toggle"><input type="checkbox" value="${html(code)}" ${selected.includes(code)?'checked':''}> ${html(name)}</label>`).join('')}</div><textarea hidden data-field="${f.key}">${html(value)}</textarea></fieldset>`;
   }
   const common = `id="${id}" data-field="${f.key}"`;
   let control;
@@ -563,7 +599,23 @@ function evidenceMarkup(evidence) {
   }).join('')}</dl></details>`;
 }
 function mediaKey(c,m) {
-  return `${c.id}/${m.filename || m.label}/${m.label}`;
+  return `${c.id}/${m.filename || m.label}`;
+}
+function loadCaseMedia(c, files) {
+  const byName=new Map();
+  for(const file of files) if(!byName.has(file.name.toLowerCase())) byName.set(file.name.toLowerCase(),file);
+  const matched=new Set();
+  for(const item of c.items) for(const m of item.media) {
+    const filename=(m.filename || '').split('/').pop().toLowerCase();
+    const file=byName.get(filename);
+    if(!file) continue;
+    const key=mediaKey(c,m);
+    if(matched.has(key)) continue;
+    const old=sessionMedia.get(key); if(old) URL.revokeObjectURL(old.url);
+    sessionMedia.set(key,{url:URL.createObjectURL(file),name:file.name}); matched.add(key);
+  }
+  if(matched.size) renderPage();
+  toast(matched.size ? `已匹配 ${matched.size} 个素材文件。` : '找不到匹配文件，请选择解包后的题目目录。');
 }
 function mediaMarkup(c,m,index) {
   const url = sessionMedia.get(mediaKey(c,m))?.url || assetURL(m.url);
@@ -577,13 +629,21 @@ function mediaMarkup(c,m,index) {
     <small data-player-time></small></div>`:'';
   const timestamp = m.start==null?'':` · ${m.start.toFixed(2)}${m.end==null?'':'–'+m.end.toFixed(2)} 秒`;
   return `<div class="media-card" data-media="${index}"><p>${html(m.label)}${timestamp}</p>
-    <small data-media-status>${html(m.filename || '')}${url?'':' · 请载入本地素材'}</small>${upstream}${player}${controls}
+    <small data-media-status>${html(m.filename || '')}${url?'':' · 可载入本地素材'}</small>${player}${controls}
+    ${!url && m.embed_url ? `<div class="online-video"><button type="button" class="btn" data-online-play>播放官方教程</button><a href="${html(m.online_source)}" target="_blank" rel="noopener">官方播放器 ↗</a><div data-online-frame></div></div>`:''}
     <details${url?'':' open'}><summary>${url?'更换本地文件':'载入本地文件'}</summary><input aria-label="选择${html(m.label)}文件" data-media-input type="file" accept="${m.kind}/*"></details></div>`;
 }
 function bindMedia(c,i,editor) {
   for (const [index,m] of i.media.entries()) {
     const card = editor.querySelector(`[data-media="${index}"]`);
     const player = card.querySelector('video,audio,img');
+    const online = card.querySelector('[data-online-play]');
+    online?.addEventListener('click', () => {
+      const frame=card.querySelector('[data-online-frame]');
+      if(frame.firstElementChild) { frame.replaceChildren(); online.textContent='播放官方教程 · 对应时间'; return; }
+      const iframe=document.createElement('iframe'); iframe.src=m.embed_url; iframe.title=m.label; iframe.allow='autoplay; encrypted-media; picture-in-picture'; iframe.allowFullscreen=true; iframe.referrerPolicy='strict-origin-when-cross-origin'; frame.append(iframe);
+      online.textContent='关闭官方播放器';
+    });
     if (m.kind === 'image') player.loading = 'lazy';
     const file = card.querySelector('[data-media-input]');
     const controls = card.querySelector('[data-media-controls]');
@@ -691,6 +751,10 @@ function validateReview(c, i, values) {
   if (c.id==='05' && i.group==='逐句角色与可见性') {
     required.push('role','visibility','voice_s');
     if (values.role==='unknown') throw new Error('角色仍无法确认时，请选「无法判断」。');
+  }
+  if (c.id==='06' && i.group==='剧情与配乐转折') {
+    required.push('emotion_before','emotion_after','emotion_shift','plot','music_options','timing_s','actions');
+    if(values.music_options?.some(option => !option?.moods?.length || !option.energy?.length || !option.functions?.length)) throw new Error('每组配乐方案都需要情绪、力度和用途。');
   }
   if (c.id==='13' && i.group==='落针定位') required.push('target','episode_s');
   if (c.id==='04' && i.group==='听评校准') required.push('sample','guide_unchanged','similarity_score','quality_score','calibration_reason');
