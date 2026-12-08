@@ -12,6 +12,8 @@ const reviewItems = c => c.id === '05' ? c.items.filter(i => i.speaker_review) :
 const total = data.cases.reduce((sum, c) => sum + reviewItems(c).length, 0);
 const filterByCase = {};
 const sessionMedia = new Map();
+const localMediaOrigin = 'http://127.0.0.1:8765';
+const localMediaConnected = new Set();
 let records = {};
 let notes = {};
 let storageAvailable = true;
@@ -294,7 +296,7 @@ function renderCaseReview(c, itemId) {
       <p>${html(c.guide)}</p>
       <div class="case-links">${c.links.map(linkMarkup).join('')}</div>
     </section>
-    ${c.items.some(i => i.media.some(m => !m.url && m.filename)) && (c.id==='04' || c.id==='13') ? `<section class="panel media-folder"><strong>一次载入本题授权素材</strong><p class="subtle">选择解包后的素材目录，自动匹配本页所有参考文件。文件仅在本浏览器播放。</p><label class="btn">选择素材目录<input id="media-folder" type="file" webkitdirectory multiple hidden></label><label class="btn">选择多个素材文件<input id="media-files" type="file" multiple accept="audio/*,video/*,image/*" hidden></label></section>` : ''}
+    ${data.static_pages && (c.id==='04' || c.id==='13') ? mediaConnectionPanel(c) : ''}
     ${rows.length ? `<div class="review-filters panel" aria-label="条目筛选">
       <label><input id="priority-only" type="checkbox" ${remembered.priority && !itemId ? 'checked' : ''}> 只看优先</label>
       <label><input id="todo-only" type="checkbox" ${remembered.todo && !itemId ? 'checked' : ''}> 只看待核</label>
@@ -311,6 +313,7 @@ function renderCaseReview(c, itemId) {
     persist();
   });
   if (!rows.length) return;
+  main.querySelector('#connect-review-media')?.addEventListener('click', event => connectReviewMedia(c, event.currentTarget));
   for (const input of main.querySelectorAll('#media-folder,#media-files')) {
     input.addEventListener('change', () => loadCaseMedia(c, input.files));
   }
@@ -372,13 +375,14 @@ function foleyCard(c, i) {
   const decision = foleyDecision(c,i);
   return `<article class="panel review-card speaker-line foley-line" id="review-${i.id}">
     <div class="speaker-clip">
-      <p class="review-meta">${html(clip.label)}</p>
-      ${clip.url ? `<video controls playsinline preload="none" src="${html(assetURL(clip.url))}" aria-label="${html(`${i.id} 原片片段`)}"></video>` : '<p class="subtle">原片片段暂不可用。</p>'}
+      ${clip.start != null ? mediaMarkup(c,clip,0) : `<p class="review-meta">${html(clip.label)}</p>
+      ${clip.url ? `<video controls playsinline preload="none" src="${html(assetURL(clip.url))}" aria-label="${html(i.id+' 原片片段')}"></video>` : '<p class="subtle">原片片段暂不可用。</p>'}`}
     </div>
     <div class="speaker-body">
       <p class="review-meta"><strong>${html(i.id)}</strong> · ${html(i.group)}${i.tier === 1 ? ' <span>优先</span>' : ''}</p>
       <h2>${html(i.title)}</h2>
       <p class="speaker-current">${html(i.summary)}</p>
+      ${evidenceMarkup(i.evidence)}
       <div class="status-choices" role="group" aria-label="是否纳入必做拟音">
         <button type="button" class="btn${decision === 'yes' ? ' primary' : ''}" data-inclusion="yes" aria-pressed="${decision === 'yes'}">纳入</button>
         <button type="button" class="btn${decision === 'no' ? ' primary' : ''}" data-inclusion="no" aria-pressed="${decision === 'no'}">排除</button>
@@ -389,6 +393,7 @@ function foleyCard(c, i) {
 }
 
 function bindFoleyCard(c, i, card, refreshCards) {
+  if (i.media[0]?.start != null) bindMedia(c,i,card);
   const buttons = [...card.querySelectorAll('[data-inclusion]')];
   for (const button of buttons) {
     button.addEventListener('click', () => {
@@ -601,6 +606,49 @@ function evidenceMarkup(evidence) {
 function mediaKey(c,m) {
   return `${c.id}/${m.filename || m.label}`;
 }
+function mediaConnectionPanel(c) {
+  const connected = localMediaConnected.has(c.id);
+  return `<section class="panel media-folder">
+    <strong>${connected ? '本机素材已接入' : '复核参考素材'}</strong>
+    <p class="subtle">连接本机工作台即可在条目内播放原片和参考声。如果浏览器提示，请允许访问本机网络。</p>
+    <button type="button" class="btn primary" id="connect-review-media">${connected ? '重新连接' : '连接本机素材'}</button>
+    <a class="btn" href="${localMediaOrigin}/#case/${c.id}" target="_blank" rel="noopener">直接打开本机版</a>
+    <details><summary>选择已下载的素材</summary>
+      <label class="btn">选择解包后的目录<input id="media-folder" type="file" webkitdirectory multiple hidden></label>
+      <label class="btn">批量选择文件<input id="media-files" type="file" multiple accept="audio/*,video/*,image/*" hidden></label>
+    </details><p class="subtle" id="media-connection-status" role="status"></p>
+  </section>`;
+}
+
+async function connectReviewMedia(c, button) {
+  button.disabled = true;
+  const status = main.querySelector('#media-connection-status');
+  status.textContent = '正在连接本机工作台…';
+  try {
+    const response = await fetch(localMediaOrigin+'/review-media-list?case='+c.id, {
+      credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(25000),
+    });
+    if (!response.ok) throw new Error('素材服务不可用');
+    const manifest = await response.json();
+    const names = new Set(manifest.files);
+    if (!names.size) throw new Error('本机没有找到对应题包素材');
+    for (const item of c.items) for (const m of item.media) {
+      if (!names.has(m.filename)) continue;
+      const key = mediaKey(c,m);
+      if (sessionMedia.has(key) && !sessionMedia.get(key).local) continue;
+      const url = localMediaOrigin+'/review-media?'+new URLSearchParams({case:c.id,name:m.filename});
+      sessionMedia.set(key,{url, name:m.filename, local:true});
+    }
+    localMediaConnected.add(c.id);
+    if (routeState?.c.id === c.id) renderPage();
+    toast(`已接入 ${names.size} 个本机素材。`);
+  } catch {
+    status.textContent = '网页连接未成功。请使用「直接打开本机版」或选择解包后的素材目录。';
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function loadCaseMedia(c, files) {
   const byName=new Map();
   for(const file of files) if(!byName.has(file.name.toLowerCase())) byName.set(file.name.toLowerCase(),file);
@@ -618,8 +666,9 @@ function loadCaseMedia(c, files) {
   toast(matched.size ? `已匹配 ${matched.size} 个素材文件。` : '找不到匹配文件，请选择解包后的题目目录。');
 }
 function mediaMarkup(c,m,index) {
-  const url = sessionMedia.get(mediaKey(c,m))?.url || assetURL(m.url);
-  const source = url ? ` src="${html(url)}"` : ' hidden';
+  const linked = sessionMedia.get(mediaKey(c,m));
+  const url = linked?.url || assetURL(m.url);
+  const source = url ? `${linked?.local?' crossorigin="anonymous"':''} src="${html(url)}"` : ' hidden';
   const isImage = m.kind==='image';
   const upstream = m.online_source ? ` <a href="${html(m.online_source)}" target="_blank" rel="noopener">原视频 · 对应时间 ↗</a>` : '';
   const player = isImage ? `<img alt="${html(m.label)}"${source}>` : `<${m.kind} controls preload="none"${m.kind==='video'?' playsinline':''}${source}></${m.kind}>`;
@@ -659,6 +708,7 @@ function bindMedia(c,i,editor) {
       const url = URL.createObjectURL(selected);
       sessionMedia.set(mediaKey(c,m),{url, name:selected.name});
       label.textContent = selected.name;
+      player.removeAttribute('crossorigin');
       player.src = url;
       player.hidden = false;
       if (controls) controls.hidden = false;
